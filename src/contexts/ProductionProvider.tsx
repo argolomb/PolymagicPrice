@@ -208,6 +208,9 @@ export const ProductionProvider = ({ children }: { children: ReactNode }) => {
         const prev = jobsRef.current;
         const jobToMove = prev.find(j => j.id === jobId);
         if (!jobToMove) return;
+        // The existing stock ledger tracks one spool per job. A mixed plate needs manual stock
+        // adjustments, otherwise all of its weight would be charged to the first filament.
+        const needsManualStock = (jobToMove.quote.printFile?.materials.length ?? 0) > 1;
 
         // 1. Calculate the updated job properties
         const updatedJob: ProductionJob = {
@@ -321,7 +324,9 @@ export const ProductionProvider = ({ children }: { children: ReactNode }) => {
                     deductionAmount = perUnitMaterial(jobToMove) * reprintUnits(jobToMove);
                 }
                 
-                if (deductionAmount > 0) {
+                if (deductionAmount > 0 && needsManualStock) {
+                    toast.info("This print file uses multiple filaments. Record its stock usage manually.");
+                } else if (deductionAmount > 0) {
                     const targetSpool = sessionStore.findBestSpoolMatch(
                         jobToMove.quote.parameters.materialName as string,
                         jobToMove.quote.printColour,
@@ -369,7 +374,9 @@ export const ProductionProvider = ({ children }: { children: ReactNode }) => {
             // FALLBACK: Deduct inventory if job moved directly to completed/post-processing
             if (!updatedJob.inventoryDeducted) {
                 const deductionAmount = calculateJobMaterial(jobToMove);
-                if (deductionAmount > 0) {
+                if (deductionAmount > 0 && needsManualStock) {
+                    if (!jobToMove.startedAt) toast.info("This print file uses multiple filaments. Record its stock usage manually.");
+                } else if (deductionAmount > 0) {
                     const targetSpool = sessionStore.findBestSpoolMatch(
                         jobToMove.quote.parameters.materialName as string,
                         jobToMove.quote.printColour,

@@ -16,12 +16,15 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-import { useState, useCallback, memo, lazy, Suspense, useEffect } from "react";
+import { useState, useCallback, memo, lazy, Suspense, useEffect, useRef } from "react";
 import { useLocation } from "react-router-dom";
 import { Card } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Printer, RotateCcw, Loader2, ClipboardList, History as HistoryIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { PrintFileQuote } from "@/components/calculator/PrintFileQuote";
+import type { ImportedPrintData } from "@/lib/parsers/printFileImport";
+import { importDiagnostic } from "@/hooks/usePrintFileImport";
 import FDMCalculatorTable from "@/components/calculator/FDMCalculatorTable";
 import ResinCalculatorTable from "@/components/calculator/ResinCalculatorTable";
 import QuoteSummary from "@/components/quotes/QuoteSummary";
@@ -64,6 +67,19 @@ const Index = memo(() => {
   // --- STATE DECLARATIONS (Moved to top to prevent TDZ ReferenceErrors) ---
   const [quoteData, setQuoteData] = useState<QuoteData | null>(null);
   const [preFillData, setPreFillData] = useState<Record<string, unknown> | null>(null);
+  const [printFileQuote, setPrintFileQuote] = useState<QuoteData>();
+  const [initialPrintFileQuote, setInitialPrintFileQuote] = useState<QuoteData>();
+  const [hasPrintFiles, setHasPrintFiles] = useState(false);
+  const [singleFile, setSingleFile] = useState<ImportedPrintData>();
+  const handlePrintFileQuote = useCallback((quote: QuoteData | undefined, hasFiles: boolean) => {
+    setPrintFileQuote(quote);
+    setHasPrintFiles(hasFiles);
+  }, []);
+  const handleSingleFile = useCallback((file: ImportedPrintData) => {
+    setSingleFile(file);
+    setActiveTab(file.printType.toLowerCase());
+    setQuoteData(null);
+  }, []);
   const [editQuoteId, setEditQuoteId] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState("fdm");
   const [resetKey, setResetKey] = useState(0);
@@ -186,6 +202,19 @@ const Index = memo(() => {
     }
   }, []);
 
+  const loadedPrintFileRevision = useRef<string>();
+  useEffect(() => {
+    if (location.state?.printFileQuoteId && loadedPrintFileRevision.current !== location.key) {
+      const previous = quotes.find(quote => quote.id === location.state.printFileQuoteId);
+      if (!previous?.printFileSettings) return;
+      loadedPrintFileRevision.current = location.key;
+      setInitialPrintFileQuote(previous);
+      setEditQuoteId(previous.id ?? null);
+      setHasPrintFiles(true);
+      setResetKey(key => key + 1);
+    }
+  }, [location.key, location.state, quotes]);
+
   useEffect(() => {
     if (location.state?.gcodeData) {
       const gcodeData = location.state.gcodeData;
@@ -259,27 +288,43 @@ const Index = memo(() => {
   const { clearBatch } = useBatchQuote();
 
 
-  const handleReset = useCallback(() => {
+  const resetDraft = useCallback(() => {
     setQuoteData(null);
+    setPrintFileQuote(undefined);
+    setInitialPrintFileQuote(undefined);
+    setHasPrintFiles(false);
+    setSingleFile(undefined);
     setPreFillData(null);
     setEditQuoteId(null);
-    clearBatch();
     setResetKey(prev => prev + 1);
-  }, [clearBatch]);
+  }, []);
+
+  const handleReset = useCallback(() => {
+    clearBatch();
+    resetDraft();
+  }, [clearBatch, resetDraft]);
 
   const handleSaveQuote = useCallback(async (quote: QuoteData) => {
-    if (editQuoteId) {
-      await updateQuote(editQuoteId, quote);
-      setEditQuoteId(null);
-      toast.success("Revision saved successfully!");
-    } else {
-      await saveQuote(quote);
+    const started = performance.now();
+    try {
+      if (editQuoteId) {
+        // A revision changes the estimate, while the order keeps its production status.
+        const { status: _status, priority: _priority, ...updates } = quote;
+        await updateQuote(editQuoteId, initialPrintFileQuote ? updates : quote);
+        toast.success("Revision saved successfully!");
+      } else {
+        await saveQuote(quote);
+      }
+      if (quote.printFileSettings) resetDraft();
+      else handleReset();
+      importDiagnostic("quote persisted", { files: quote.batchItems?.length, durationMs: performance.now() - started, thread: "main" });
+    } catch {
+      importDiagnostic("quote persistence failed", { durationMs: performance.now() - started, thread: "main" });
+      // The storage hook reports the failure. Keep the draft for retry.
     }
-    handleReset();
-  }, [saveQuote, updateQuote, editQuoteId, handleReset]);
+  }, [saveQuote, updateQuote, editQuoteId, initialPrintFileQuote, resetDraft, handleReset]);
 
-
-
+  const visibleQuote = hasPrintFiles ? printFileQuote ?? null : quoteData;
 
   // Handle incoming G-code files via Electron bridge
   useEffect(() => {
@@ -409,7 +454,14 @@ const Index = memo(() => {
         <div className="grid lg:grid-cols-[1fr_380px] gap-4 sm:gap-6">
           {/* Calculator Section */}
           <div className="space-y-6 animate-fade-in">
-            <Card className="shadow-elevated border-border bg-card overflow-hidden">
+            <PrintFileQuote key={`files-${resetKey}`} initialQuote={initialPrintFileQuote}
+              onQuote={handlePrintFileQuote} onSingleFile={handleSingleFile} />
+            {hasPrintFiles && (
+              <Button variant="outline" size="sm" onClick={resetDraft}>
+                <RotateCcw className="size-4" /> Reset Calculator
+              </Button>
+            )}
+            <Card className="shadow-elevated border-border bg-card overflow-hidden" hidden={hasPrintFiles}>
               <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
                 <div className="border-b border-border px-3 sm:px-6 pt-4 sm:pt-6 pb-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
                   <TabsList className="bg-secondary p-1 sm:p-1.5 rounded-xl w-full sm:w-auto">
@@ -439,11 +491,13 @@ const Index = memo(() => {
                 </div>
 
                 <TabsContent value="fdm" className="p-3 sm:p-6 mt-0 animate-fade-in">
-                  <FDMCalculatorTable key={`fdm-${resetKey}`} onCalculate={setQuoteData} preFillData={activeTab === 'fdm' ? preFillData : null} />
+                  <FDMCalculatorTable key={`fdm-${resetKey}`} onCalculate={setQuoteData}
+                    importedData={singleFile?.printType === "FDM" ? singleFile.metadata : undefined} preFillData={activeTab === 'fdm' ? preFillData : null} />
                 </TabsContent>
 
                 <TabsContent value="resin" className="p-3 sm:p-6 mt-0 animate-fade-in">
-                  <ResinCalculatorTable key={`resin-${resetKey}`} onCalculate={setQuoteData} preFillData={activeTab === 'resin' ? preFillData : null} />
+                  <ResinCalculatorTable key={`resin-${resetKey}`} onCalculate={setQuoteData}
+                    importedData={singleFile?.printType === "Resin" ? singleFile.metadata : undefined} preFillData={activeTab === 'resin' ? preFillData : null} />
                 </TabsContent>
               </Tabs>
             </Card>
@@ -451,11 +505,11 @@ const Index = memo(() => {
 
           {/* Quote Summary Section */}
           <div className="lg:sticky lg:top-24 h-fit animate-fade-in stagger-2 space-y-6">
-            <QuoteSummary quoteData={quoteData} onSaveQuote={handleSaveQuote} />
+            <QuoteSummary quoteData={visibleQuote} onSaveQuote={handleSaveQuote} />
             
-            {quoteData && (
+            {visibleQuote && (
                 <Suspense fallback={<div className="h-40 bg-muted/50 rounded-lg animate-pulse" />}>
-                    <AIInsights quoteData={quoteData} />
+                    <AIInsights quoteData={visibleQuote} />
                 </Suspense>
             )}
           </div>

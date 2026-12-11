@@ -269,6 +269,8 @@ interface ConsumableInfo {
 
 interface FDMCalculationInput extends CalculationParams {
   formData: FDMFormData;
+  /** Base filament cost for a multi-material run before waste and failure factors. */
+  filamentCostPerRun?: number;
   consumables?: ConsumableInfo[];
   paintConsumable?: CostConstant;
   paintConsumable2?: CostConstant;
@@ -381,8 +383,31 @@ const applyAdjustments = (
   };
 };
 
+/** Apply commercial terms to the consolidated production subtotal exactly once. */
+export function pricePrintFileOrder(
+  productionSubtotal: number,
+  quantity: number,
+  options: Pick<FDMFormData, "markupPercentage" | "pricingMode" | "discountType" | "discountValue" | "shippingCost" | "overheadPercentage">,
+  minimumCharge: number | undefined,
+) {
+  const overheadCost = round(productionSubtotal * toNum(options.overheadPercentage) / 100);
+  const subtotal = round(productionSubtotal + overheadCost);
+  const markup = round(markupOver(subtotal, toNum(options.markupPercentage), options.pricingMode));
+  const base = round(subtotal + markup);
+  const adjusted = applyAdjustments(base, quantity, options, minimumCharge);
+  return {
+    overheadCost, subtotal, markup,
+    minimumTopUp: adjusted.minimumTopUp,
+    discountAmount: adjusted.discountAmount,
+    shippingCost: adjusted.shippingCost,
+    totalPrice: adjusted.totalPrice,
+    unitPrice: adjusted.unitPrice ?? round(base / quantity),
+  };
+}
+
 export const calculateFDMQuote = ({
   formData,
+  filamentCostPerRun,
   material,
   machine,
   electricityRate,
@@ -411,7 +436,7 @@ export const calculateFDMQuote = ({
 
   // Priced per kilogram whatever unit the shop buys in — see costPerBaseUnit.
   const failGross = failureFactor(failureRatePercent);
-  const materialCost = filamentWeightKg * costPerBaseUnit(material, "FDM") * wasteFactor(wastePercent) * failGross;
+  const materialCost = (filamentCostPerRun ?? filamentWeightKg * costPerBaseUnit(material, "FDM")) * wasteFactor(wastePercent) * failGross;
   const machineTimeCost = printTimeHours * toNum(machine.hourly_cost) * failGross;
   const powerConsumptionKw = effectiveWatts(machine) / 1000;
   const electricityCost = printTimeHours * powerConsumptionKw * toNum(electricityRate) * failGross;

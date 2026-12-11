@@ -30,6 +30,7 @@ interface CalculatorData {
   materials: Material[];
   machines: Machine[];
   constants: CostConstant[];
+  allConstants: CostConstant[];
   loading: boolean;
   error: string | null;
   refetch: () => Promise<void>;
@@ -135,6 +136,7 @@ export const useCalculatorData = ({ printType }: UseCalculatorDataOptions): Calc
     materials,
     machines,
     constants,
+    allConstants,
     loading,
     error,
     refetch: fetchData,

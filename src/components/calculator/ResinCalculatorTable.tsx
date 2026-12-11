@@ -16,7 +16,7 @@
  * along with this program.  If not, see <https://www.gnu.org/licenses/>.
  */
 
-import { useState, useCallback, useMemo, memo, useEffect, useRef, lazy, Suspense } from "react";
+import { useState, useCallback, useMemo, memo, useEffect, useRef } from "react";
 import { Calculator, Save } from "lucide-react";
 import { toast } from "sonner";
 import { QuoteData, ResinFormData, StoredGcode, Employee, QuoteStatus } from "@/types/quote";
@@ -27,12 +27,6 @@ import { AdjustmentsFields } from "./AdjustmentsFields";
 import { FormFieldRow, TextField, SelectField } from "./FormField";
 import { ConsumablesSelector } from "./ConsumablesSelector";
 import { SpoolSelector } from "./SpoolSelector";
-/*
- * Fetched on demand: `ResinFileUpload` statically imports the resin parser, which statically
- * imports JSZip (~98 KB minified). This table is part of the cost calculator page, so that landed
- * in the first load for every visitor, including the FDM users who never open a resin file.
- */
-const ResinFileUpload = lazy(() => import("./ResinFileUpload"));
 import type { ResinFileData } from "@/lib/parsers/resinFileParser";
 import { useCurrency } from "@/hooks/useCurrency";
 import { ClientSelector } from "@/components/shared/ClientSelector";
@@ -50,6 +44,7 @@ import { parseTimeToHours } from "@/lib/utils/time";
 
 interface ResinCalculatorProps {
   onCalculate: (data: QuoteData) => void;
+  importedData?: ResinFileData;
   preFillData?: Partial<ResinFormData> & { 
     name?: string; 
     status?: QuoteStatus; 
@@ -102,7 +97,7 @@ const initialFormData: ResinFormData = {
   filePath: "",
 };
 
-const ResinCalculatorTable = memo(({ onCalculate, preFillData }: ResinCalculatorProps) => {
+const ResinCalculatorTable = memo(({ onCalculate, preFillData, importedData }: ResinCalculatorProps) => {
   const { materials, machines, constants, loading, getConstantValue, findConstantValue } = useCalculatorData({ printType: "Resin" });
   const [formData, setFormData] = useState<ResinFormData>(initialFormData);
 
@@ -199,6 +194,7 @@ const ResinCalculatorTable = memo(({ onCalculate, preFillData }: ResinCalculator
       projectName: data.fileName ? (data.fileName.lastIndexOf('.') > 0 ? data.fileName.substring(0, data.fileName.lastIndexOf('.')) : data.fileName) : prev.projectName,
       printTime: data.printTimeHours > 0 ? data.printTimeHours.toString() : prev.printTime,
       resinVolume: data.resinVolumeMl > 0 ? data.resinVolumeMl.toString() : prev.resinVolume,
+      filePath: data.filePath ?? prev.filePath,
       machineId: matchedMachineId || prev.machineId,
       printColour: prev.printColour,
     }));
@@ -207,6 +203,14 @@ const ResinCalculatorTable = memo(({ onCalculate, preFillData }: ResinCalculator
     // instead of unconditionally discarding it.
     setThumbnail(data.thumbnail);
   }, [machines]);
+
+  const lastImported = useRef<ResinFileData>();
+  useEffect(() => {
+    if (!loading && importedData && importedData !== lastImported.current) {
+      lastImported.current = importedData;
+      handleResinFileData(importedData);
+    }
+  }, [importedData, loading, handleResinFileData]);
 
   // Handle pre-fill data from library navigation or revision
   useEffect(() => {
@@ -458,9 +462,6 @@ const ResinCalculatorTable = memo(({ onCalculate, preFillData }: ResinCalculator
               <span className="hidden sm:inline">Save to Library</span>
             </Button>
           )}
-          <Suspense fallback={<div className="h-9 w-32 animate-pulse rounded-md bg-muted/50" />}>
-            <ResinFileUpload onDataExtracted={handleResinFileData} />
-          </Suspense>
         </div>
       </div>
 

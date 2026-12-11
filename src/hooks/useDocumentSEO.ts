@@ -39,6 +39,7 @@ interface SEOConfig {
 
 const BRAND_SUFFIX = " | PolymagicPrice";
 const BASE_URL = import.meta.env.VITE_BASE_URL || window.location.origin;
+let structuredDataBlocked = false;
 
 
 /**
@@ -126,26 +127,30 @@ export function useDocumentSEO({
     }
 
     // 7. Inject JSON-LD Structured Data (AEO/Search Engines)
+    if (structuredDataBlocked) return;
     const scriptId = "structured-data-script";
-    let script = document.getElementById(scriptId) as HTMLScriptElement;
-    
-    if (jsonLd) {
-      const payload = Array.isArray(jsonLd) ? jsonLd : [jsonLd];
-      if (!script) {
-        script = document.createElement("script");
-        script.id = scriptId;
-        script.type = "application/ld+json";
-        document.head.appendChild(script);
-      }
-      script.text = JSON.stringify(payload);
-    } else if (script) {
-      script.remove();
+    const previous = document.getElementById(scriptId);
+    if (!jsonLd) {
+      previous?.remove();
+      return;
     }
 
-    // Cleanup: not strictly necessary but keeps head clean
-    return () => {
-      // JSON-LD is removed automatically if jsonLd is missing in next call
-    };
+    const script = document.createElement("script");
+    script.id = scriptId;
+    script.type = "application/ld+json";
+    const payload = JSON.stringify(Array.isArray(jsonLd) ? jsonLd : [jsonLd]);
+    try {
+      script.text = payload;
+    } catch (error) {
+      // Chromium also applies Trusted Types to inert JSON-LD scripts. The deployed policy
+      // refuses script text, so leave the static JSON-LD and the route's meta tags in place.
+      if (!(error instanceof TypeError)) throw error;
+      structuredDataBlocked = true;
+      previous?.remove();
+      return;
+    }
+    if (previous) previous.replaceWith(script);
+    else document.head.appendChild(script);
   }, [title, description, canonical, ogTitle, ogDescription, ogImage, robots, jsonLd]);
 }
 

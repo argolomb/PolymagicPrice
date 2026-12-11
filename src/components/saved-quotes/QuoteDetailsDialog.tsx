@@ -17,6 +17,7 @@
  */
 
 import { memo, useState, useCallback, useEffect, useMemo } from "react";
+import { Link } from "react-router-dom";
 import { cn } from "@/lib/utils";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { QuoteData, QuoteStatus } from "@/types/quote";
@@ -254,15 +255,23 @@ Status: ${quote.status}
                                     </DropdownMenuContent>
                                 </DropdownMenu>
 
-                                <Button
-                                    variant="outline"
-                                    size="sm"
-                                    onClick={() => setIsEditMode(true)}
-                                    className="h-8 gap-2 border-primary/20 hover:bg-primary/5 hover:text-primary transition-all"
-                                >
-                                    <Edit className="w-4 h-4" />
-                                    Edit
-                                </Button>
+                                {quote?.printFileSettings && quote.id ? (
+                                    <Button variant="outline" size="sm" asChild>
+                                        <Link to="/cost-calculator" state={{ printFileQuoteId: quote.id }} onClick={() => onOpenChange(false)}>
+                                            <Edit className="w-4 h-4" /> Edit Print Files
+                                        </Link>
+                                    </Button>
+                                ) : (
+                                    <Button
+                                        variant="outline"
+                                        size="sm"
+                                        onClick={() => setIsEditMode(true)}
+                                        className="h-8 gap-2 border-primary/20 hover:bg-primary/5 hover:text-primary transition-all"
+                                    >
+                                        <Edit className="w-4 h-4" />
+                                        Edit
+                                    </Button>
+                                )}
 
                                 {quote?.status === 'APPROVED' && (
                                     <Button
@@ -610,7 +619,7 @@ Status: ${quote.status}
                             <div className="space-y-4 pt-4 border-t border-border/50">
                                 <h3 className="font-semibold text-foreground text-sm flex items-center gap-2">
                                     <div className="w-1.5 h-1.5 rounded-full bg-primary shadow-sm" />
-                                    Batch Contents ({quote.batchItems.length} Projects)
+                                    {quote.printFileSettings ? "Print files" : "Batch Contents"} ({quote.batchItems.length})
                                 </h3>
                                 <div className="space-y-3">
                                     {quote.batchItems.map((item, idx) => (
@@ -622,7 +631,7 @@ Status: ${quote.status}
                                                     <span>•</span>
                                                     <span>{item.parameters?.materialName}</span>
                                                     <span>•</span>
-                                                    <span>{item.quantity}x Units</span>
+                                                    <span>{item.quantity} {item.printFile ? "runs" : "units"}</span>
                                                 </div>
                                             </div>
                                             <div className="text-right">

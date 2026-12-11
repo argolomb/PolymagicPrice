@@ -36,6 +36,49 @@ export interface QuoteRevision {
   label?: string; // e.g. "Draft", "Final", "Revised Size"
 }
 
+/** A print file's quantities and material entries describe one complete execution. */
+export interface PrintFileDraft {
+  id: string;
+  name: string;
+  printType: "FDM" | "Resin";
+  machineId: string;
+  printTime: string;
+  materials: { materialId: string; colour: string; amount: string }[];
+  partsPerRun: string;
+  runs: string;
+  laborHours: string;
+  washingTime: string;
+  curingTime: string;
+  isopropylCost: string;
+  consumableIds: string[];
+  additionalWastePercent: string;
+  filePath?: string;
+  featureWeights?: QuoteData["featureWeights"];
+  estimatedWeight?: boolean;
+}
+
+export interface PrintFileSettings {
+  projectName: string;
+  setQuantity: string;
+  laborHours: string;
+  overheadPercentage: string;
+  markupPercentage: string;
+  pricingMode?: "markup" | "margin";
+  discountType?: "percent" | "amount";
+  discountValue?: string;
+  shippingCost?: string;
+  consumableIds: string[];
+  customerId?: string;
+  clientName?: string;
+}
+
+export interface PrintFileTotals {
+  printerHours: number;
+  energyKWh: number;
+  materials: { name: string; colour: string; amount: number; unit: "g" | "mL" }[];
+  includedWasteCost?: number;
+}
+
 export interface QuoteData {
   id?: string;
   materialCost: number;
@@ -91,6 +134,9 @@ export interface QuoteData {
   revisions?: QuoteRevision[]; // New: Snapshot history of past versions
   reprintCount?: number; // Tracks how many times a print was failed and requeued
   isBatch?: boolean; // NEW: Indicates this is a consolidated batch of multiple quotes
+  printFile?: PrintFileDraft;
+  printFileSettings?: PrintFileSettings;
+  printFileTotals?: PrintFileTotals;
   batchItems?: QuoteData[]; // NEW: Stores individual items within a master batch quote
 }
 

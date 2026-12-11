@@ -441,7 +441,7 @@ function generateQuoteHTML(quote: QuoteData, currencySymbol: string, conversionR
     <div class="project-grid">
        <div class="project-item">
          <div class="label">Total Items</div>
-         <div class="value">${quote.batchItems?.length || 0} Projects</div>
+         <div class="value">${quote.batchItems?.length || 0} ${quote.printFileSettings ? "files" : "projects"}${quote.printFileSettings ? ` · ${totals.quantity} sets` : ""}</div>
        </div>
     </div>
     `}
@@ -469,7 +469,7 @@ function generateQuoteHTML(quote: QuoteData, currencySymbol: string, conversionR
       <tr>
         <td><strong>${escapeHTML(item.projectName)}</strong><br/><small style="color: #64748b">${escapeHTML(item.parameters?.materialName || '-')}</small></td>
         <td>${escapeHTML(item.printType)}</td>
-        <td>${item.quantity}x</td>
+        <td>${item.quantity}${item.printFile ? " runs" : "x"}</td>
         <td>${formatPrice(item.totalPrice)}</td>
       </tr>
       `).join('') : `
@@ -500,9 +500,14 @@ function generateQuoteHTML(quote: QuoteData, currencySymbol: string, conversionR
         <td>+${formatPrice(totals.markup)}</td>
       </tr>
       `}
-      ${!quote.isBatch && totals.minimumTopUp > 0 ? `<tr><td>Minimum charge top-up</td><td>+${formatPrice(totals.minimumTopUp)}</td></tr>` : ''}
-      ${!quote.isBatch && totals.discount > 0 ? `<tr><td>Discount</td><td>-${formatPrice(totals.discount)}</td></tr>` : ''}
-      ${!quote.isBatch && totals.shipping > 0 ? `<tr><td>Shipping</td><td>+${formatPrice(totals.shipping)}</td></tr>` : ''}
+      ${quote.printFileSettings ? `
+      <tr class="subtotal-row"><td colspan="3">Order subtotal, including labor and consumables</td><td>${formatPrice(totals.subtotal)}</td></tr>
+      <tr><td colspan="3">Profit markup</td><td>+${formatPrice(totals.markup)}</td></tr>
+      <tr><td colspan="3">Unit price per set before shipping</td><td>${formatPrice(quote.unitPrice)}</td></tr>
+      ` : ''}
+      ${(!quote.isBatch || quote.printFileSettings) && totals.minimumTopUp > 0 ? `<tr><td colspan="${quote.printFileSettings ? 3 : 1}">Minimum charge top-up</td><td>+${formatPrice(totals.minimumTopUp)}</td></tr>` : ''}
+      ${(!quote.isBatch || quote.printFileSettings) && totals.discount > 0 ? `<tr><td colspan="${quote.printFileSettings ? 3 : 1}">Discount</td><td>-${formatPrice(totals.discount)}</td></tr>` : ''}
+      ${(!quote.isBatch || quote.printFileSettings) && totals.shipping > 0 ? `<tr><td colspan="${quote.printFileSettings ? 3 : 1}">Shipping</td><td>+${formatPrice(totals.shipping)}</td></tr>` : ''}
       ${taxAmount > 0 ? `<tr><td>Tax (${taxRate}%)</td><td>+${formatPrice(taxAmount)}</td></tr>` : ''}
     </tbody>
   </table>

@@ -17,6 +17,7 @@
  */
 
 import { useState, memo, useCallback, useEffect, useMemo } from "react";
+import { Link } from "react-router-dom";
 import { cn } from "@/lib/utils";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -362,7 +363,7 @@ const SavedQuotesTable = memo(({ quotes, onDeleteQuote, onUpdateQuote }: SavedQu
                         <div className="flex flex-col gap-1">
                           {quote.isBatch && (
                             <Badge variant="outline" className="w-fit text-[9px] h-4 bg-primary/5 text-primary border-primary/30 uppercase font-normal tracking-tighter px-1.5">
-                              Batch ({quote.batchItems?.length || 0} items)
+                              {quote.printFileSettings ? "Print files" : "Batch"} ({quote.batchItems?.length || 0})
                             </Badge>
                           )}
                           <span className="truncate">
@@ -491,6 +492,11 @@ const SavedQuotesTable = memo(({ quotes, onDeleteQuote, onUpdateQuote }: SavedQu
                             </Button>
                           )}
 
+                          {quote.printFileSettings && quote.id && (
+                            <Button variant="outline" size="sm" asChild>
+                              <Link to="/cost-calculator" state={{ printFileQuoteId: quote.id }}>Edit Print Files</Link>
+                            </Button>
+                          )}
                           <Button
                             variant="ghost"
                             size="icon"

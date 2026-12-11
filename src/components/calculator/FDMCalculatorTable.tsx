@@ -27,7 +27,6 @@ import { AdjustmentsFields } from "./AdjustmentsFields";
 import { FormFieldRow, TextField, SelectField } from "./FormField";
 import { ConsumablesSelector } from "./ConsumablesSelector";
 import { SpoolSelector } from "./SpoolSelector";
-import GcodeUpload from "./GcodeUpload";
 import type { GcodeData } from "@/lib/parsers/gcodeParser";
 // The arithmetic only — importing it from the parser would pull JSZip and DOMPurify into this chunk.
 import { filamentWeightFromLength } from "@/lib/parsers/filamentGeometry";
@@ -49,6 +48,7 @@ import { Input } from "@/components/ui/input";
 
 interface FDMCalculatorProps {
   onCalculate: (data: QuoteData) => void;
+  importedData?: GcodeData;
   preFillData?: Partial<FDMFormData> & { 
     name?: string; 
     status?: QuoteStatus; 
@@ -100,7 +100,7 @@ const initialFormData: FDMFormData = {
   failedUnits: "",
 };
 
-const FDMCalculatorTable = memo(({ onCalculate, preFillData }: FDMCalculatorProps) => {
+const FDMCalculatorTable = memo(({ onCalculate, preFillData, importedData }: FDMCalculatorProps) => {
   const { materials, machines, constants, loading, getConstantValue, findConstantValue } = useCalculatorData({ printType: "FDM" });
   const [formData, setFormData] = useState<FDMFormData>(initialFormData);
 
@@ -271,6 +271,14 @@ const FDMCalculatorTable = memo(({ onCalculate, preFillData }: FDMCalculatorProp
       setThumbnail(data.thumbnail);
     }
   }, [machines, materials]);
+
+  const lastImported = useRef<GcodeData>();
+  useEffect(() => {
+    if (!loading && importedData && importedData !== lastImported.current) {
+      lastImported.current = importedData;
+      handleGcodeData(importedData);
+    }
+  }, [importedData, loading, handleGcodeData]);
 
   // Handle pre-fill data from library navigation or revision
   useEffect(() => {
@@ -527,7 +535,6 @@ const FDMCalculatorTable = memo(({ onCalculate, preFillData }: FDMCalculatorProp
               <span className="hidden sm:inline">Save to Library</span>
             </Button>
           )}
-          <GcodeUpload onDataExtracted={handleGcodeData} />
         </div>
       </div>
 

@@ -160,7 +160,7 @@ const QuoteSummary = memo(({ quoteData, onSaveQuote }: QuoteSummaryProps) => {
 
     // Check if there are items in the batch. 
     // If so, we assume the user wants to save the whole batch.
-    if (batchItems.length > 0) {
+    if (batchItems.length > 0 && !quoteData.printFileSettings) {
       try {
         const masterQuote = saveBatchAsQuote();
         onSaveQuote(masterQuote);
@@ -369,12 +369,13 @@ const QuoteSummary = memo(({ quoteData, onSaveQuote }: QuoteSummaryProps) => {
             className="w-full"
           >
             <Save className="w-4 h-4" />
-            {batchItems.length > 0 ? `Save Batch (${batchItems.length})` : "Save Quote"}
+            {batchItems.length > 0 && !quoteData.printFileSettings ? `Save Batch (${batchItems.length})` : "Save Quote"}
           </Button>
 
           <div className="grid grid-cols-2 gap-2">
             <Button
               onClick={handleAddToBatch}
+              disabled={!!quoteData.printFileSettings}
               variant="outline"
               className="w-full"
             >
