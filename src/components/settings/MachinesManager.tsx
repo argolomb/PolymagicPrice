@@ -38,6 +38,7 @@ import {
 import {
   Dialog,
   DialogContent,
+  DialogDescription,
   DialogHeader,
   DialogTitle,
   DialogFooter,
@@ -45,6 +46,8 @@ import {
 import { toast } from "sonner";
 import { useCurrency } from "@/hooks/useCurrency";
 import { Machine } from "@/types/quote";
+import { catalogMachineFields, type PrinterCatalogEntry } from "@/lib/printerCatalog/normalize";
+import { PrinterCatalogReference, PrinterCatalogSelector } from "./PrinterCatalogSelector";
 import * as sessionStore from "@/lib/core/sessionStorage";
 import {
   Tooltip,
@@ -56,28 +59,34 @@ import {
 // --- Machines Form Component ---
 interface MachinesFormProps {
   initialData?: Machine | null;
+  catalogEntry?: PrinterCatalogEntry;
   onSubmit: (data: Omit<Machine, "id">) => void;
   onCancel: () => void;
   currencySymbol: string;
 }
 
-const MachinesForm = ({ initialData, onSubmit, onCancel, currencySymbol }: MachinesFormProps) => {
-  const [formData, setFormData] = useState({
-    name: "",
-    hourly_cost: "",
-    power_consumption_watts: "",
-    measuredWatts: "",
-    idleWatts: "",
-    print_type: "FDM" as "FDM" | "Resin",
-    buildVolume: "",
-    ipAddress: "",
-    serialNumber: "",
-    accessCode: "",
-    apiKey: "", // Added apiKey
-    driverType: "OFFLINE" as 'OFFLINE' | 'BAMBU' | 'OCTOPRINT' | 'MOONRAKER' | 'PRUSALINK' | 'ULTIMAKER' | 'RAISE3D' | 'FORMLABS', // Added driverType
-    maintenanceIntervalHours: "",
-    isOffline: true, // Default to true now
-  });
+const MachinesForm = ({ initialData, catalogEntry, onSubmit, onCancel, currencySymbol }: MachinesFormProps) => {
+  const catalogFields = catalogEntry && catalogMachineFields(catalogEntry);
+  const catalogEntryId = initialData?.catalogEntryId ?? catalogFields?.catalogEntryId;
+  const [formData, setFormData] = useState(() => ({
+    name: initialData?.name ?? catalogFields?.name ?? "",
+    hourly_cost: initialData?.hourly_cost.toString() ?? "",
+    power_consumption_watts: initialData?.power_consumption_watts?.toString() ?? "",
+    measuredWatts: initialData?.measuredWatts?.toString() ?? "",
+    idleWatts: initialData?.idleWatts?.toString() ?? "",
+    print_type: initialData?.print_type ?? catalogFields?.print_type ?? "FDM",
+    buildVolume: initialData?.buildVolume ?? catalogFields?.buildVolume ?? "",
+    ipAddress: initialData?.ipAddress ?? "",
+    serialNumber: initialData?.serialNumber ?? "",
+    accessCode: initialData?.accessCode ?? "",
+    apiKey: initialData?.apiKey ?? "",
+    driverType: initialData?.driverType ?? "OFFLINE",
+    maintenanceIntervalHours: initialData?.maintenanceIntervalHours?.toString() ?? "0",
+    acquisitionCost: initialData?.acquisitionCost?.toString() ?? "",
+    annualMaintenanceCost: initialData?.annualMaintenanceCost?.toString() ?? "",
+    lifespanHours: initialData?.lifespanHours?.toString() ?? "",
+    annualUsageHours: initialData?.annualUsageHours?.toString() ?? "",
+  }));
 
   const [connectionStatus, setConnectionStatus] = useState<'idle' | 'testing' | 'success' | 'error'>('idle');
 
@@ -117,75 +126,32 @@ const MachinesForm = ({ initialData, onSubmit, onCancel, currencySymbol }: Machi
     }
   };
 
-  useEffect(() => {
-    if (initialData) {
-      setFormData({
-        name: initialData.name,
-        hourly_cost: initialData.hourly_cost.toString(),
-        power_consumption_watts: initialData.power_consumption_watts?.toString() || "",
-        measuredWatts: initialData.measuredWatts?.toString() || "",
-        idleWatts: initialData.idleWatts?.toString() || "",
-        print_type: initialData.print_type,
-        buildVolume: initialData.buildVolume || "",
-        ipAddress: initialData.ipAddress || "",
-        serialNumber: initialData.serialNumber || "",
-        accessCode: initialData.accessCode || "",
-        apiKey: initialData.apiKey || "",
-        driverType: initialData.driverType || "OFFLINE",
-        maintenanceIntervalHours: initialData.maintenanceIntervalHours?.toString() || "0",
-        isOffline: !!initialData.isOffline || initialData.driverType === 'OFFLINE',
-      });
-    } else {
-      setFormData({
-        name: "",
-        hourly_cost: "",
-        power_consumption_watts: "",
-        measuredWatts: "",
-        idleWatts: "",
-        print_type: "FDM",
-        buildVolume: "",
-        ipAddress: "",
-        serialNumber: "",
-        accessCode: "",
-        apiKey: "",
-        driverType: "OFFLINE",
-        maintenanceIntervalHours: "0",
-        isOffline: true,
-      });
-    }
-  }, [initialData]);
-
-  // Smart Lookup Logic
-  const handleNameChange = (name: string) => {
-    setFormData(prev => ({ ...prev, name }));
-    
-    // Only suggest if we're adding a new machine
-    if (!initialData && name.length > 3) {
-        const specs = sessionStore.getSpecsByMachineName(name);
-        if (specs) {
-            setFormData(prev => ({
-                ...prev,
-                buildVolume: prev.buildVolume || specs.buildVolume || "",
-                power_consumption_watts: prev.power_consumption_watts || specs.power_consumption_watts?.toString() || "",
-                print_type: specs.print_type || prev.print_type
-            }));
-        }
-    }
+  const applyManualPreset = () => {
+    if (initialData || catalogEntry) return;
+    const specs = sessionStore.getSpecsByMachineName(formData.name, { exact: true });
+    if (!specs) return;
+    setFormData(prev => ({
+      ...prev,
+      buildVolume: prev.buildVolume || specs.buildVolume || "",
+      power_consumption_watts: prev.power_consumption_watts || specs.power_consumption_watts?.toString() || "",
+      print_type: specs.print_type ?? prev.print_type,
+    }));
   };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
 
-    if (!formData.name || !formData.hourly_cost) {
+    if (!formData.name.trim() || !formData.hourly_cost) {
       toast.error("Please fill in all required fields");
       return;
     }
 
     const hourlyCost = parseFloat(formData.hourly_cost);
-    const power = formData.power_consumption_watts ? parseInt(formData.power_consumption_watts) : null;
+    const power = formData.power_consumption_watts ? Number(formData.power_consumption_watts) : null;
 
     onSubmit({
       name: formData.name,
+      catalogEntryId,
       hourly_cost: hourlyCost,
       power_consumption_watts: power,
       print_type: formData.print_type,
@@ -197,7 +163,10 @@ const MachinesForm = ({ initialData, onSubmit, onCancel, currencySymbol }: Machi
       driverType: formData.driverType,
       maintenanceIntervalHours: parseInt(formData.maintenanceIntervalHours) || 0,
       isOffline: formData.driverType === 'OFFLINE',
-      // Carbon: optional, and separate from the rated wattage above, which pricing depends on.
+      acquisitionCost: formData.acquisitionCost ? Number(formData.acquisitionCost) : undefined,
+      annualMaintenanceCost: formData.annualMaintenanceCost ? Number(formData.annualMaintenanceCost) : undefined,
+      lifespanHours: formData.lifespanHours ? Number(formData.lifespanHours) : undefined,
+      annualUsageHours: formData.annualUsageHours ? Number(formData.annualUsageHours) : undefined,
       measuredWatts: formData.measuredWatts ? parseFloat(formData.measuredWatts) : undefined,
       idleWatts: formData.idleWatts ? parseFloat(formData.idleWatts) : undefined,
     });
@@ -205,6 +174,7 @@ const MachinesForm = ({ initialData, onSubmit, onCancel, currencySymbol }: Machi
 
   return (
     <form onSubmit={handleSubmit} className="space-y-4">
+      {catalogEntry && <PrinterCatalogReference entry={catalogEntry} />}
       <div className="grid gap-4 py-4">
         <div className="grid grid-cols-2 gap-4">
           <div className="space-y-2">
@@ -212,7 +182,8 @@ const MachinesForm = ({ initialData, onSubmit, onCancel, currencySymbol }: Machi
             <Input
               id="name"
               value={formData.name}
-              onChange={(e) => handleNameChange(e.target.value)}
+              onChange={(e) => setFormData({ ...formData, name: e.target.value })}
+              onBlur={applyManualPreset}
               placeholder="e.g., Bambu Lab X1C"
               required
               maxLength={100}
@@ -249,10 +220,11 @@ const MachinesForm = ({ initialData, onSubmit, onCancel, currencySymbol }: Machi
           </div>
 
           <div className="space-y-2">
-            <Label htmlFor="power_consumption_watts">Power Consumption (Watts)</Label>
+            <Label htmlFor="power_consumption_watts">{catalogEntryId ? "Estimated Average Draw (W)" : "Power Consumption (Watts)"}</Label>
             <Input
               id="power_consumption_watts"
               type="number"
+              step="any"
               min="0"
               value={formData.power_consumption_watts}
               onChange={(e) => {
@@ -260,7 +232,7 @@ const MachinesForm = ({ initialData, onSubmit, onCancel, currencySymbol }: Machi
                 if (val !== "" && parseFloat(val) < 0) return;
                 setFormData({ ...formData, power_consumption_watts: val });
               }}
-              placeholder="350"
+              placeholder={catalogEntryId ? "Enter your estimate" : "350"}
             />
           </div>
         </div>
@@ -328,9 +300,7 @@ const MachinesForm = ({ initialData, onSubmit, onCancel, currencySymbol }: Machi
           </div>
         </div>
 
-        {/* Optional energy figures for the carbon footprint. The rated wattage above stays exactly
-            as it is because pricing depends on it — it is a power-supply rating, typically two to
-            three times a printer's real average draw. */}
+        {/* Measured average draw takes precedence for pricing. Idle draw is for shop totals only. */}
         <div className="grid grid-cols-2 gap-4">
           <div className="space-y-2">
             <div className="flex items-center gap-2 h-6">
@@ -342,8 +312,8 @@ const MachinesForm = ({ initialData, onSubmit, onCancel, currencySymbol }: Machi
                   </TooltipTrigger>
                   <TooltipContent className="max-w-[300px] p-4 text-sm bg-popover border-border" side="right">
                     <div className="space-y-2">
-                      <p className="font-semibold">Optional — improves carbon accuracy</p>
-                      <p>Average watts while printing, read from a plug-in energy meter. Leave it empty and a published figure for this machine class is used instead.</p>
+                      <p className="font-semibold">Optional — used for electricity pricing and carbon estimates</p>
+                      <p>Average watts while printing, read from a plug-in energy meter. If you enter a measurement, pricing uses it instead of the power field above.</p>
                     </div>
                   </TooltipContent>
                 </Tooltip>
@@ -352,6 +322,7 @@ const MachinesForm = ({ initialData, onSubmit, onCancel, currencySymbol }: Machi
             <Input
               id="measuredWatts"
               type="number"
+              step="any"
               min="0"
               value={formData.measuredWatts}
               onChange={(e) => {
@@ -395,6 +366,31 @@ const MachinesForm = ({ initialData, onSubmit, onCancel, currencySymbol }: Machi
           </div>
         </div>
 
+        <details className="space-y-3 border-t pt-3">
+          <summary className="cursor-pointer text-sm font-medium">Ownership and usage (optional)</summary>
+          <p className="text-xs text-muted-foreground">These figures are for your records. Quotes use the hourly cost you enter above.</p>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            {([
+              ["acquisitionCost", `Acquisition cost (${currencySymbol})`, "0.01"],
+              ["annualMaintenanceCost", `Annual maintenance cost (${currencySymbol})`, "0.01"],
+              ["lifespanHours", "Expected lifespan (hours)", "1"],
+              ["annualUsageHours", "Expected annual usage (hours)", "1"],
+            ] as const).map(([field, label, step]) => (
+              <div key={field} className="space-y-1">
+                <Label htmlFor={field}>{label}</Label>
+                <Input
+                  id={field}
+                  type="number"
+                  min="0"
+                  step={step}
+                  value={formData[field]}
+                  onChange={event => setFormData({ ...formData, [field]: event.target.value })}
+                />
+              </div>
+            ))}
+          </div>
+        </details>
+
         {/* Communication Mode Section */}
         <div className="pt-4 border-t border-border space-y-4">
           <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
@@ -405,7 +401,7 @@ const MachinesForm = ({ initialData, onSubmit, onCancel, currencySymbol }: Machi
             <div className="flex items-center gap-3 w-full sm:w-auto">
               <Select
                 value={formData.driverType}
-                onValueChange={(value: 'OFFLINE' | 'BAMBU' | 'OCTOPRINT' | 'MOONRAKER' | 'PRUSALINK' | 'ULTIMAKER' | 'RAISE3D' | 'FORMLABS') => setFormData({ ...formData, driverType: value, isOffline: value === 'OFFLINE' })}
+                onValueChange={(value: 'OFFLINE' | 'BAMBU' | 'OCTOPRINT' | 'MOONRAKER' | 'PRUSALINK' | 'ULTIMAKER' | 'RAISE3D' | 'FORMLABS') => setFormData({ ...formData, driverType: value })}
               >
                 <SelectTrigger id="driverType">
                   <SelectValue placeholder="Select mode" />
@@ -667,7 +663,8 @@ const MachinesManager = () => {
   const [machines, setMachines] = useState<Machine[]>([]);
   const [loading, setLoading] = useState(true);
   const [editingMachine, setEditingMachine] = useState<Machine | null>(null);
-  const [isDialogOpen, setIsDialogOpen] = useState(false);
+  const [dialog, setDialog] = useState<"catalog" | "form" | null>(null);
+  const [catalogEntry, setCatalogEntry] = useState<PrinterCatalogEntry>();
   const [deleteId, setDeleteId] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
   const { formatPrice, inputSymbol } = useCurrency();
@@ -708,8 +705,7 @@ const MachinesManager = () => {
       sessionStore.saveMachine(machineData);
       toast.success(editingMachine ? "Machine updated" : "Machine added");
       
-      setIsDialogOpen(false);
-      setEditingMachine(null);
+      closeDialog();
       fetchMachines();
     } catch (error) {
       const err = error as Error;
@@ -718,18 +714,21 @@ const MachinesManager = () => {
   };
 
   const handleEdit = (machine: Machine) => {
+    setCatalogEntry(undefined);
     setEditingMachine(machine);
-    setIsDialogOpen(true);
+    setDialog("form");
   };
 
-  const handleAddNew = () => {
+  const handleAdd = (entry?: PrinterCatalogEntry) => {
     setEditingMachine(null);
-    setIsDialogOpen(true);
+    setCatalogEntry(entry);
+    setDialog("form");
   };
 
-  const handleCancelEdit = () => {
-    setIsDialogOpen(false);
-    setTimeout(() => setEditingMachine(null), 300);
+  const closeDialog = () => {
+    setDialog(null);
+    setEditingMachine(null);
+    setCatalogEntry(undefined);
   };
 
   const handleDelete = async (id: string) => {
@@ -768,8 +767,8 @@ const MachinesManager = () => {
           <h2 className="text-lg font-semibold text-foreground">Machines</h2>
           <p className="text-sm text-slate-600">Manage your 3D printers.</p>
         </div>
-        <div className="flex items-center gap-3 w-full sm:w-auto">
-          <div className="relative flex-1 sm:w-64">
+        <div className="flex w-full flex-wrap items-center gap-3 sm:w-auto">
+          <div className="relative min-w-40 flex-1 sm:w-56">
             <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
             <Input
               placeholder="Search machines..."
@@ -779,9 +778,10 @@ const MachinesManager = () => {
               aria-label="Search machines by name or type"
             />
           </div>
-          <Button onClick={handleAddNew}>
+          <Button variant="outline" onClick={() => handleAdd()}>Add Manually</Button>
+          <Button onClick={() => setDialog("catalog")}>
             <Plus className="w-4 h-4 mr-2" />
-            Add Machine
+            Add from Catalog
           </Button>
         </div>
       </div>
@@ -794,17 +794,24 @@ const MachinesManager = () => {
         formatPrice={formatPrice}
       />
 
-      <Dialog open={isDialogOpen} onOpenChange={(open) => !open && handleCancelEdit()}>
-        <DialogContent className="sm:max-w-[600px]">
+      <Dialog open={dialog !== null} onOpenChange={open => !open && closeDialog()}>
+        <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-[680px]">
           <DialogHeader>
-            <DialogTitle>{editingMachine ? "Edit Machine" : "Add New Machine"}</DialogTitle>
+            <DialogTitle>{dialog === "catalog" ? "Printer Catalog" : editingMachine ? "Edit Machine" : "Add New Machine"}</DialogTitle>
+            <DialogDescription>
+              {dialog === "catalog" ? "Choose a model to start a new machine record." : "Review your machine settings before saving."}
+            </DialogDescription>
           </DialogHeader>
-          <MachinesForm
-            initialData={editingMachine}
-            onSubmit={handleFormSubmit}
-            onCancel={handleCancelEdit}
-            currencySymbol={inputSymbol}
-          />
+          {dialog === "catalog" && <PrinterCatalogSelector onSelect={handleAdd} onAddManually={() => handleAdd()} />}
+          {dialog === "form" && (
+            <MachinesForm
+              initialData={editingMachine}
+              catalogEntry={catalogEntry}
+              onSubmit={handleFormSubmit}
+              onCancel={closeDialog}
+              currencySymbol={inputSymbol}
+            />
+          )}
         </DialogContent>
       </Dialog>
 

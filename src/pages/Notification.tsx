@@ -30,10 +30,7 @@ import {
     Trash2, 
     Eye,
     AlertTriangle, 
-    History as HistoryIcon,
     BellOff,
-    ClipboardList,
-    ShieldCheck,
     Search,
     CheckCheck,
     X
@@ -160,25 +157,21 @@ const Notification = () => {
                             title="Active Alerts"
                             value={stats.new}
                             subtitle="Pending attention"
-                            icon={AlertTriangle}
                         />
                         <StatsCard 
                             title="Recent Activity"
                             value={stats.today}
                             subtitle="Logged today"
-                            icon={ClipboardList}
                         />
                         <StatsCard 
                             title="System Health"
                             value={`${stats.health}%`}
                             subtitle="Resolution rate"
-                            icon={ShieldCheck}
                         />
                         <StatsCard 
                             title="Total Logged"
                             value={stats.total}
                             subtitle="Full history"
-                            icon={HistoryIcon}
                         />
                     </div>
                 </section>

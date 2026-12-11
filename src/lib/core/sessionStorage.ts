@@ -449,12 +449,14 @@ const decryptGcode = (g: StoredGcode): StoredGcode => ({
 });
 
 
-export const getSpecsByMachineName = (name: string): Partial<Machine> | null => {
+export const getSpecsByMachineName = (name: string, { exact = false } = {}): Partial<Machine> | null => {
     const lowerName = name.trim().toLowerCase();
     if (!lowerName) return null;
 
     const exactMatch = defaultMachines.find(m => m.name.toLowerCase() === lowerName);
     if (exactMatch) return { buildVolume: exactMatch.buildVolume, power_consumption_watts: exactMatch.power_consumption_watts, print_type: exactMatch.print_type };
+
+    if (exact) return null;
 
     const matches = defaultMachines.filter(m => 
         lowerName.includes(m.name.toLowerCase()) || 

@@ -19,7 +19,6 @@ import { memo } from "react";
 import { QuoteStats } from "@/types/quote";
 import { StatsCard } from "./StatsCard";
 import { formatCarbon } from "@/lib/carbon/carbonCalculator";
-import { Leaf, Package, Gauge, Zap } from "lucide-react";
 
 interface CarbonDashboardProps {
   stats: QuoteStats;
@@ -43,34 +42,26 @@ export const CarbonDashboard = memo(({ stats }: CarbonDashboardProps) => {
     <div className="space-y-3 animate-fade-in">
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         <StatsCard
-          variant="default"
           title="Total Footprint"
           value={total !== undefined ? formatCarbon(total) : noData}
           subtitle="Completed work"
-          icon={Leaf}
         />
         <StatsCard
-          variant="default"
           title="Per Part"
           value={perPart !== undefined ? formatCarbon(perPart) : noData}
           subtitle="Average, estimated"
-          icon={Package}
         />
         <StatsCard
-          variant="default"
           title="Carbon Intensity"
           value={intensity !== undefined ? intensity.toFixed(1) : noData}
           subtitle="kgCO₂e per kg printed"
-          icon={Gauge}
         />
         <StatsCard
-          variant="default"
           title="Energy vs Material"
           value={energyShare !== undefined
             ? `${Math.round(energyShare * 100)}% / ${100 - Math.round(energyShare * 100)}%`
             : noData}
           subtitle="Share of the total"
-          icon={Zap}
         />
       </div>
 

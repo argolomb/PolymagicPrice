@@ -18,7 +18,6 @@
 import { memo } from "react";
 import { QuoteStats } from "@/types/quote";
 import { StatsCard } from "./StatsCard";
-import { Clock, Weight, Droplets, AlertTriangle } from "lucide-react";
 
 interface ShopAnalysisDashboardProps {
   stats: QuoteStats;
@@ -34,32 +33,24 @@ export const ShopAnalysisDashboard = memo(({ stats }: ShopAnalysisDashboardProps
   return (
     <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 animate-fade-in">
       <StatsCard
-        variant="default"
         title="Printer Run Time"
         value={`${safeTime.toFixed(1)}h`}
         subtitle="Cumulative"
-        icon={Clock}
       />
       <StatsCard
-        variant="default"
         title="Total Filament"
         value={`${safeFilament.toFixed(2)}kg`}
         subtitle="Used (FDM)"
-        icon={Weight}
       />
       <StatsCard
-        variant="default"
         title="Total Resin"
         value={`${safeResin.toFixed(2)}L`}
         subtitle="Used (Resin)"
-        icon={Droplets}
       />
       <StatsCard
-        variant="default"
         title="Failed Prints"
         value={safeFailed}
         subtitle="Production Loss"
-        icon={AlertTriangle}
       />
     </div>
   );

@@ -25,7 +25,7 @@ import {
     TooltipProvider,
     TooltipTrigger,
 } from "@/components/ui/tooltip";
-import { LicenseDialog } from "@/components/feedback/LicenseDialog";
+import { LicenseDialog } from "@/components/about/LicenseDialog";
 
 
 

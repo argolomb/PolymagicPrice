@@ -5,7 +5,7 @@ import { AppSidebar } from "@/components/layout/AppSidebar";
 import { AppHeader } from "@/components/layout/AppHeader";
 import { useState, lazy, Suspense } from "react";
 import { useUI } from "@/contexts/UIContext";
-import { isWhatsNewDue } from "@/components/feedback/whatsNewVersion";
+import { isWhatsNewDue } from "@/components/about/whatsNewVersion";
 
 import { useAIStatus } from "@/hooks/useAIStatus";
 import { isAIAllowed } from "@/lib/utils";
@@ -19,7 +19,7 @@ import { isAIAllowed } from "@/lib/utils";
  * localhost (`isAIAllowed`), and two dialogs that are closed until someone opens them.
  */
 const AIChatDialog = lazy(() => import("@/components/ai/AIChatDialog").then(m => ({ default: m.AIChatDialog })));
-const WhatsNewDialog = lazy(() => import("@/components/feedback/WhatsNewDialog").then(m => ({ default: m.WhatsNewDialog })));
+const WhatsNewDialog = lazy(() => import("@/components/about/WhatsNewDialog").then(m => ({ default: m.WhatsNewDialog })));
 const FeedbackDialog = lazy(() => import("@/components/feedback/FeedbackDialog").then(m => ({ default: m.FeedbackDialog })));
 const AssistantLauncher = lazy(() => import("@/components/ai/AssistantLauncher"));
 

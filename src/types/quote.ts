@@ -214,6 +214,16 @@ export interface Machine {
   hourly_cost: number;
   power_consumption_watts: number | null;
   print_type: "FDM" | "Resin";
+  /** Optional provenance. Machine settings are stored independently of the catalog. */
+  catalogEntryId?: string;
+  /** Amount paid, in the same base units as hourly_cost. For the owner's records. */
+  acquisitionCost?: number;
+  /** Annual maintenance budget in base currency. For the owner's records. */
+  annualMaintenanceCost?: number;
+  /** Expected lifetime in operating hours. */
+  lifespanHours?: number;
+  /** Expected operating hours per year, separate from the tracked runtime. */
+  annualUsageHours?: number;
   // Maintenance tracking
   totalRuntimeHours?: number;
   maintenanceIntervalHours?: number; // e.g. 500
@@ -233,9 +243,8 @@ export interface Machine {
   /**
    * Measured average draw while printing, in watts.
    *
-   * Deliberately separate from `power_consumption_watts`, which is a nameplate/PSU rating that
-   * pricing depends on — an Ender 3 is stored at 350 W but averages 75-125 W in use. Only ever
-   * written by a human reading a plug meter.
+   * Takes precedence over the manual estimate or legacy rating in `power_consumption_watts`
+   * when pricing electricity. Enter a measurement from a meter.
    */
   measuredWatts?: number;
   /** Standby draw; used for shop-level overhead only, never inside a job's footprint. */
