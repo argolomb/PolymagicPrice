@@ -19,6 +19,8 @@
 // G-code and 3MF parser utility to extract print time and filament usage
 import JSZip from 'jszip';
 import DOMPurify from 'dompurify';
+import { sanitizeText } from '@/lib/sanitization';
+import { readZipBase64, readZipGcodeRegions, readZipText } from './boundedZip';
 import {
     DEFAULT_FILAMENT_DIAMETER_MM,
     DEFAULT_FILAMENT_DENSITY_G_CM3,
@@ -38,6 +40,8 @@ export interface GcodeData {
   printTimeHours: number;
   filamentWeightGrams: number;
   filamentLengthMm?: number;
+  filamentGramsByTool?: number[];
+  hasModelGeometry?: boolean;
   /**
    * True when the slicer stated no weight and the figure above was derived from filament length.
    * Such a weight depends on the filament's diameter and density, so the calculator refines it
@@ -97,11 +101,13 @@ function sanitizeThumbnail(base64: string | undefined): string | undefined {
  * metadata fields extracted from untrusted G-code or 3MF files.
  */
 function protect(str: string | undefined): string | undefined {
-    if (!str) return undefined;
+    if (typeof str !== "string" || !str) return undefined;
     // 1. Truncate to prevent UI overflow or memory bombing
     let s = str.substring(0, 128);
     // 2. Strict sanitization with DOMPurify to neutralize all HTML/XSS payloads
-    s = DOMPurify.sanitize(s, { ALLOWED_TAGS: [], ALLOWED_ATTR: [] });
+    s = typeof DOMPurify.sanitize === 'function'
+      ? DOMPurify.sanitize(s, { ALLOWED_TAGS: [], ALLOWED_ATTR: [] })
+      : sanitizeText(s);
     // 3. Strip custom protocol handlers
     s = s.replace(/javascript:|data:|file:|ipc:|polymagic:/gi, "[blocked]");
     // 4. Normalize whitespace
@@ -114,7 +120,7 @@ function protect(str: string | undefined): string | undefined {
  * Parse raw G-code text content to extract print time and filament weight
  */
 
-export function parseGcode(content: string): GcodeData {
+export function parseGcode(content: string, { preview = true } = {}): GcodeData {
   let filamentWeight = 0;
   let timeHours = 0;
   let filamentLengthMm = 0;
@@ -316,7 +322,15 @@ export function parseGcode(content: string): GcodeData {
     }
   }
 
-  // --- Thumbnail extraction (Base64) ---
+  // eslint-disable-next-line no-control-regex
+  const toolWeightsMatch = content.match(/;[ 	]*(?:total[ 	]+)?filament[ 	]+used[ 	]*\[g\][ 	]*[:=][ 	]*([\d.]+(?:[ 	]*,[ 	]*[\d.]+)+)/i);
+  const toolWeights = toolWeightsMatch?.[1].split(',').map(Number);
+  // Some slicers report per-tool part weights separately from a larger purge-inclusive total.
+  // Only use the breakdown when its sum reconciles with the priceable total.
+  const filamentGramsByTool = toolWeights && toolWeights.length <= 32 &&
+    toolWeights.every(Number.isFinite) && Math.abs(sumList(toolWeightsMatch![1]) - filamentWeight) < 0.1
+    ? toolWeights : undefined;
+
   // PrusaSlicer/SuperSlicer/Orca format:
   // ; thumbnail begin <width>x<height> <size>
   // ... base64 data ...
@@ -344,7 +358,7 @@ export function parseGcode(content: string): GcodeData {
   let bestThumbType = 'png'; // default to png
   let smallestThumbType = 'png';
 
-  while ((match = thumbBeginRegex.exec(content)) !== null) {
+  while (preview && (match = thumbBeginRegex.exec(content)) !== null) {
     const width = parseInt(match[1]);
     const height = parseInt(match[2]);
     const pixels = width * height;
@@ -393,6 +407,7 @@ export function parseGcode(content: string): GcodeData {
   return {
     printTimeHours: Math.max(0, Math.round((timeHours || 0) * 100) / 100),
     filamentWeightGrams: Math.max(0, Math.round((filamentWeight || 0) * 10) / 10),
+    filamentGramsByTool,
     filamentLengthMm: Math.max(0, Math.round(filamentLengthMm * 10) / 10),
     weightFromLength: weightFromLength || undefined,
     filamentDiameterMm: statedDiameterMm,
@@ -480,7 +495,7 @@ async function computeSurfaceAreaMm2(zip: JSZip, fileNames: string[]): Promise<n
   if (!modelPath) return 0;
 
   try {
-    const modelContent = await zip.files[modelPath].async('string');
+    const modelContent = await readZipText(zip.files[modelPath], 8 * 1024 * 1024);
     const parser = new DOMParser();
     const xmlDoc = parser.parseFromString(modelContent, "text/xml");
 
@@ -611,15 +626,35 @@ async function computeSurfaceAreaMm2(zip: JSZip, fileNames: string[]): Promise<n
  * Parse 3MF file (ZIP archive) to extract print data
  * Specifically looks for G-code files inside the Metadata folder
  */
-export async function parse3mf(file: File): Promise<GcodeData> {
+const MAX_3MF_ENTRIES = 4096;
+const MAX_3MF_METADATA_FILES = 64;
+const MAX_3MF_METADATA_CHARS = 16 * 1024 * 1024;
+
+export async function parse3mf(file: File, options: {
+  metadataOnly?: boolean;
+  onArchiveLoaded?: () => void;
+  onExtraction?: (milliseconds: number) => void;
+} = {}): Promise<GcodeData> {
   let printTimeHours = 0;
   let filamentWeightGrams = 0;
   let printerModel = '';
   let thumbnail = '';
 
   try {
-    const zip = await JSZip.loadAsync(file);
+    const zip = await JSZip.loadAsync(await file.arrayBuffer());
+    options.onArchiveLoaded?.();
     const fileNames = Object.keys(zip.files);
+    if (fileNames.length > MAX_3MF_ENTRIES) throw new Error("Archive contains too many entries.");
+    if (options.metadataOnly) {
+      const plates = new Set(fileNames.flatMap(name => name.match(/^metadata\/plate_(\d+)\.(?:gcode|json)$/i)?.[1] ?? []));
+      if (plates.size > 1) throw new Error("This 3MF contains multiple sliced plates. Export one file per plate.");
+    }
+    const hasModelGeometry = fileNames.some(name => /^3d\/.+\.model$/i.test(name));
+    const readEntry = async <T,>(read: Promise<T>): Promise<T> => {
+      const start = performance.now();
+      try { return await read; }
+      finally { options.onExtraction?.(performance.now() - start); }
+    };
 
 
 
@@ -644,15 +679,15 @@ export async function parse3mf(file: File): Promise<GcodeData> {
 
 
 
-      const gcodeText = await fileEntry.async('string');
+      const gcodeText = await readEntry(readZipGcodeRegions(fileEntry));
 
-      const result = parseGcode(gcodeText);
+      const result = parseGcode(gcodeText, { preview: !options.metadataOnly });
 
       // If G-code didn't have thumbnail, try to find one in Metadata
-      if (!result.thumbnail) {
+      if (!options.metadataOnly && !result.thumbnail) {
         const thumbPath = fileNames.find(p => p.toLowerCase().endsWith('.png') && (p.toLowerCase().includes('thumbnail') || p.toLowerCase().includes('metadata')));
         if (thumbPath) {
-          const thumbData = await zip.files[thumbPath].async('base64');
+          const thumbData = await readZipBase64(zip.files[thumbPath]).catch(() => '');
           // Apply the same payload cap used on the non-G-code path.
           if (thumbData.length > 1400000) {
             console.warn(`[SecureParser] Thumbnail rejected: payload too large (${Math.round(thumbData.length / 1024)}KB)`);
@@ -664,24 +699,34 @@ export async function parse3mf(file: File): Promise<GcodeData> {
 
       // The model geometry is still present alongside the G-code, so compute the surface
       // area here too rather than returning early without it.
-      const embeddedArea = await computeSurfaceAreaMm2(zip, fileNames);
+      const embeddedArea = options.metadataOnly ? 0 : await computeSurfaceAreaMm2(zip, fileNames);
       if (embeddedArea > 0) {
         result.surfaceAreaMm2 = Math.round(embeddedArea * 100) / 100;
       }
 
-      return result;
+      return { ...result, hasModelGeometry };
     }
 
     // Step 2: Fallback - search JSON/XML files for metadata (BambuStudio/OrcaSlicer)
-    for (const filename of fileNames) {
+    const metadata = fileNames.filter(name => /^metadata\//i.test(name) || !name.includes('/'));
+    const candidates = metadata.filter(name => /\.(json|xml|config)$/i.test(name));
+    if (candidates.length > MAX_3MF_METADATA_FILES) throw new Error("Archive contains too many metadata files.");
+    let metadataChars = 0;
+    for (const filename of candidates) {
       if (zip.files[filename].dir) continue;
+      const readMetadata = async () => {
+        const content = await readEntry(readZipText(zip.files[filename]));
+        metadataChars += content.length;
+        if (metadataChars > MAX_3MF_METADATA_CHARS) throw new Error("Archive metadata exceeds the total size limit.");
+        return content;
+      };
 
       const lowerFilename = filename.toLowerCase();
 
       // Check JSON files (plate_X.json, etc.)
       if (lowerFilename.endsWith('.json')) {
         try {
-          const content = await zip.files[filename].async('string');
+          const content = await readMetadata();
           const jsonData = JSON.parse(content);
 
           // BambuStudio/OrcaSlicer format
@@ -704,46 +749,41 @@ export async function parse3mf(file: File): Promise<GcodeData> {
           if (jsonData.machine && !printerModel) {
             printerModel = protect(jsonData.machine) || '';
           }
-        } catch {
-          // Not valid JSON, continue
+        } catch (error) {
+          if (!(error instanceof SyntaxError)) throw error;
         }
       }
 
       // Check XML files for metadata
       if (lowerFilename.endsWith('.xml') || lowerFilename.endsWith('.config')) {
-        try {
-          const content = await zip.files[filename].async('string');
+        const content = await readMetadata();
+        if (lowerFilename.endsWith('slice_info.config')) {
+          const slice = parseBambuSliceInfo(content);
+          if (slice.printTimeHours > 0 && printTimeHours === 0) printTimeHours = slice.printTimeHours;
+          if (slice.filamentWeightGrams > 0 && filamentWeightGrams === 0) filamentWeightGrams = slice.filamentWeightGrams;
+        }
 
-          if (lowerFilename.endsWith('slice_info.config')) {
-            const slice = parseBambuSliceInfo(content);
-            if (slice.printTimeHours > 0 && printTimeHours === 0) printTimeHours = slice.printTimeHours;
-            if (slice.filamentWeightGrams > 0 && filamentWeightGrams === 0) filamentWeightGrams = slice.filamentWeightGrams;
-          }
+        const timeMatch = content.match(/estimated[_-]?time["\s:=>]+(\d+)/i);
+        if (timeMatch && printTimeHours === 0) {
+          printTimeHours = parseInt(timeMatch[1]) / 3600;
+        }
 
-          const timeMatch = content.match(/estimated[_-]?time["\s:=>]+(\d+)/i);
-          if (timeMatch && printTimeHours === 0) {
-            printTimeHours = parseInt(timeMatch[1]) / 3600;
-          }
+        const weightMatch = content.match(/filament[_-]?weight[_-]?total["\s:=>]+(\d+\.?\d*)/i);
+        if (weightMatch && filamentWeightGrams === 0) {
+          filamentWeightGrams = parseFloat(weightMatch[1]);
+        }
 
-          const weightMatch = content.match(/filament[_-]?weight[_-]?total["\s:=>]+(\d+\.?\d*)/i);
-          if (weightMatch && filamentWeightGrams === 0) {
-            filamentWeightGrams = parseFloat(weightMatch[1]);
-          }
-
-          // Extract printer model from XML
-          const printerMatch = content.match(/printer[_-]?model["\s:=>]+([^"<\n]+)/i);
-          if (printerMatch && !printerModel) {
-            printerModel = protect(printerMatch[1]) || '';
-          }
-        } catch {
-          // Could not read file
+        // Extract printer model from XML
+        const printerMatch = content.match(/printer[_-]?model["\s:=>]+([^"<\n]+)/i);
+        if (printerMatch && !printerModel) {
+          printerModel = protect(printerMatch[1]) || '';
         }
       }
     }
 
     // --- Surface Area Calculation ---
     // Shared with the embedded-G-code path above.
-    const surfaceAreaMm2 = await computeSurfaceAreaMm2(zip, fileNames);
+    const surfaceAreaMm2 = options.metadataOnly ? 0 : await computeSurfaceAreaMm2(zip, fileNames);
 
     // Step 3: Try to find a thumbnail image if not found yet
     const thumbPath = fileNames.find(p =>
@@ -751,9 +791,9 @@ export async function parse3mf(file: File): Promise<GcodeData> {
       (p.toLowerCase().includes('thumbnail') || p.toLowerCase().includes('preview') || p.toLowerCase().startsWith('metadata/'))
     );
 
-    if (thumbPath) {
+    if (thumbPath && !options.metadataOnly) {
       const ext = thumbPath.toLowerCase().endsWith('.png') ? 'png' : 'jpeg';
-      const thumbData = await zip.files[thumbPath].async('base64');
+      const thumbData = await readZipBase64(zip.files[thumbPath]).catch(() => '');
       
       // Enforce a 1MB limit on thumbnail payload size (approx 1.37M chars in base64) to prevent state-bloat
       if (thumbData.length > 1400000) {
@@ -774,10 +814,12 @@ export async function parse3mf(file: File): Promise<GcodeData> {
       printerModel: printerModel || undefined,
       thumbnail: thumbnail || undefined,
       filamentSettingsId: undefined, // 3MF parsing limitation (for now)
+      hasModelGeometry,
       surfaceAreaMm2: surfaceAreaMm2 > 0 ? Math.max(0, Math.round(surfaceAreaMm2 * 100) / 100) : undefined,
     };
 
   } catch (err) {
+    if (options.metadataOnly) throw err;
     console.error("Critical 3MF Parse Failure:", err);
     // Return zeroed data to prevent crash but log for debugging
     return { printTimeHours: 0, filamentWeightGrams: 0 };

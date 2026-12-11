@@ -18,6 +18,7 @@
 
 // Resin file parser for .cxdlpv4 and other resin printer formats
 
+import { readZipBase64, readZipText } from "./boundedZip";
 import JSZip from 'jszip';
 
 export interface ResinFileData {
@@ -205,7 +206,7 @@ async function parseCxdlpv4(buffer: ArrayBuffer): Promise<ResinFileData> {
 
     // Extract thumbnail from preview section
     let thumbnail = '';
-    if (previewLargeOffset > 0 && previewLargeOffset + 12 < buffer.byteLength) {
+    if (typeof document !== "undefined" && previewLargeOffset > 0 && previewLargeOffset + 12 < buffer.byteLength) {
       try {
         // Preview header: ResolutionX (4 bytes), ResolutionY (4 bytes), DataSize (4 bytes)
         const previewResX = dataView.getUint32(previewLargeOffset, true);
@@ -387,7 +388,7 @@ async function parseCtbFormat(buffer: ArrayBuffer): Promise<ResinFileData> {
 
     // Try to extract thumbnail from preview section
     let thumbnail = '';
-    if (previewLargeOffset > 0 && previewLargeOffset + 12 < buffer.byteLength) {
+    if (typeof document !== "undefined" && previewLargeOffset > 0 && previewLargeOffset + 12 < buffer.byteLength) {
       try {
         // Preview header: ResolutionX (4), ResolutionY (4), TotalSize (4)
         const previewResX = dataView.getUint32(previewLargeOffset, true);
@@ -571,10 +572,11 @@ function parseGenericBinary(buffer: ArrayBuffer): ResinFileData {
  * if they were header fields — guaranteed nonsense. The real values are plain key/value
  * pairs in the ini.
  */
-async function parseSl1Format(file: File): Promise<ResinFileData> {
+async function parseSl1Format(file: File, preview: boolean, onReadingComplete?: () => void): Promise<ResinFileData> {
   try {
     if (file.size > MAX_SL1_BYTES) return { printTimeHours: 0, resinVolumeMl: 0 };
-    const zip = await JSZip.loadAsync(file);
+    const zip = await JSZip.loadAsync(await file.arrayBuffer());
+    onReadingComplete?.();
     const configEntry =
       zip.file('config.ini') ||
       zip.file(/config\.ini$/i)[0] ||
@@ -585,7 +587,7 @@ async function parseSl1Format(file: File): Promise<ResinFileData> {
       return { printTimeHours: 0, resinVolumeMl: 0 };
     }
 
-    const config = await configEntry.async('string');
+    const config = await readZipText(configEntry);
 
     const readValue = (key: string): number => {
       const match = config.match(new RegExp(`^\\s*${key}\\s*=\\s*([\\d.]+)`, 'im'));
@@ -605,9 +607,9 @@ async function parseSl1Format(file: File): Promise<ResinFileData> {
     // Prefer the embedded preview if one is present.
     let thumbnail: string | undefined;
     const thumbEntry = zip.file(/thumbnail\/thumbnail.*\.png$/i)[0];
-    if (thumbEntry) {
-      const base64 = await thumbEntry.async('base64');
-      if (base64.length <= 1400000) {
+    if (thumbEntry && preview) {
+      const base64 = await readZipBase64(thumbEntry).catch(() => '');
+      if (base64) {
         thumbnail = `data:image/png;base64,${base64}`;
       }
     }
@@ -628,17 +630,18 @@ async function parseSl1Format(file: File): Promise<ResinFileData> {
 /**
  * Main parser function that routes to the appropriate parser based on file extension
  */
-export async function parseResinFile(file: File): Promise<ResinFileData> {
+export async function parseResinFile(file: File, { preview = true, onReadingComplete }: { preview?: boolean; onReadingComplete?: () => void } = {}): Promise<ResinFileData> {
   const fileName = file.name.toLowerCase();
 
   // SL1/SL1S are ZIP archives and must be handled before any binary path.
   if (fileName.endsWith('.sl1s') || fileName.endsWith('.sl1')) {
-    return parseSl1Format(file);
+    return parseSl1Format(file, preview, onReadingComplete);
   }
 
   // Everything below is a binary format whose header lives at the start of the file, so only
   // the leading slice is loaded. These files are frequently hundreds of megabytes.
   const buffer = await readHeaderBuffer(file);
+  onReadingComplete?.();
 
   // Creality Halot series
   if (fileName.endsWith('.cxdlpv4')) {

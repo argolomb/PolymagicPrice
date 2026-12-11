@@ -29,6 +29,7 @@ export default defineConfig(({ mode }) => ({
     strictPort: true,
   },
   plugins: [react()],
+  worker: { format: "es" },
   // Strip console and debugger from production builds.
   //
   // This used to sit under `build.esbuildOptions`, which is not a Vite option — it was accepted
